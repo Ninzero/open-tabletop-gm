@@ -303,11 +303,26 @@ def _fingerprint(path):
     return [stat.st_dev, stat.st_ino, stat.st_size, stat.st_mtime_ns, stat.st_ctime_ns]
 
 
-def _saved_encoding(campaign):
-    """Older ledgers only recorded the normalized text hash."""
-    from paths import find_campaign
+def _import_locations(args):
+    from paths import find_campaign, scenario_dir
+    import scenarios
 
-    ledger = find_campaign(campaign) / ".import-progress.sqlite3"
+    if not args.scenario:
+        campaign = find_campaign(args.campaign)
+        return campaign, campaign
+    scenario = scenario_dir(args.scenario)
+    work = scenarios.authoring_dir(scenario)
+    draft = work / "opening"
+    if (scenario / "state.md").is_file():
+        if draft.exists() or not (work / ".import-progress.sqlite3").is_file():
+            raise ValueError(f"Scenario title {args.scenario!r} is already in use")
+        return work, scenario
+    return work, draft
+
+
+def _saved_encoding(directory):
+    """Older ledgers only recorded the normalized text hash."""
+    ledger = directory / ".import-progress.sqlite3"
     if ledger.is_file():
         with closing(sqlite3.connect(ledger)) as db:
             if any(row[1] == "encoding" for row in db.execute("PRAGMA table_info(source)")):
@@ -322,9 +337,11 @@ def source_index(args):
     src = Path(args.filepath).resolve(strict=True)
     encoding = args.encoding
     cache = ":memory:"
-    if args.campaign:
+    if args.import_name:
         from paths import runtime_dir
-        encoding = encoding or _saved_encoding(args.campaign)
+        work, files = _import_locations(args)
+        if not args.scenario or files.is_dir():
+            encoding = encoding or _saved_encoding(work)
         directory = runtime_dir() / "imports"
         directory.mkdir(parents=True, exist_ok=True)
         key = hashlib.sha256(os.fsencode(src)).hexdigest()
@@ -360,22 +377,34 @@ def source_index(args):
 
 
 def import_step(args, meta, index, *, delivered=False):
-    from paths import find_campaign
     from corpus_check import CHAPTER_ID, check_layout, indexed_ids
     from model_routing import agy_model
+    from paths import path_text, scenario_dir
+    import scenarios
 
-    camp = find_campaign(args.campaign)
-    ledger = camp / ".import-progress.sqlite3"
+    directory, camp = _import_locations(args)
+    ledger = directory / ".import-progress.sqlite3"
     count = meta["count"]
     digest = meta["sha"]
     status = {"status": "new", "model": None, "encoding": meta["encoding"], "total_chunks": count,
               "completed": {}, "pending": list(range(count)), "next_chunk": 0}
-    if not ledger.exists() and not args.prepare:
+    library_ready = True
+    if args.scenario:
+        status["opening"] = path_text(camp)
+        library_ready = False
+        if camp.is_dir():
+            metadata = scenarios.scenario_metadata(directory, "import")
+            library_ready = camp == scenario_dir(args.scenario) or metadata["status"] == "published"
+    if (not ledger.exists() or (args.scenario and not camp.is_dir())) and not args.prepare:
         if args.progress:
             return status
         raise ValueError("Start this import with --prepare and the player's chosen --model")
     if args.prepare:
-        camp.mkdir(parents=True, exist_ok=True)
+        if args.scenario:
+            if not ledger.is_file() or not camp.is_dir():
+                scenarios.prepare_draft(args.scenario, "import")
+        else:
+            camp.mkdir(parents=True, exist_ok=True)
     db = sqlite3.connect(ledger)
     try:
         with db:
@@ -409,7 +438,7 @@ def import_step(args, meta, index, *, delivered=False):
                 db.execute("UPDATE source SET raw_sha=?, encoding=?", (meta["raw_sha"], meta["encoding"]))
             if args.model and agy_model(args.model) != agy_model(source[1]):
                 raise ValueError(f"This import already uses {source[1]!r}. Resume with that selection.")
-            status.update(status="published" if source[2] else "in_progress", model=source[1])
+            status.update(status="published" if source[2] and library_ready else "in_progress", model=source[1])
             done = {n: json.loads(ids) for n, ids in db.execute("SELECT n, chapters FROM chunks ORDER BY n")}
             if delivered:
                 chunk_hash = index.execute("SELECT sha FROM parts WHERE n=?", (args.chunk,)).fetchone()[0]
@@ -421,7 +450,7 @@ def import_step(args, meta, index, *, delivered=False):
                 receipt = db.execute("SELECT sha FROM reads WHERE n=?", (n,)).fetchone()
                 chunk_hash = index.execute("SELECT sha FROM parts WHERE n=?", (n,)).fetchone()[0]
                 if not receipt or receipt[0] != chunk_hash:
-                    raise ValueError(f"Read --chunk {n} with --campaign before marking it complete")
+                    raise ValueError(f"Read --chunk {n} for this import before marking it complete")
                 ids = list(dict.fromkeys(args.chapter))
                 if not ids or any(not re.fullmatch(CHAPTER_ID, cid) for cid in ids):
                     raise ValueError("--complete requires one or more valid --chapter IDs")
@@ -460,6 +489,10 @@ def import_step(args, meta, index, *, delivered=False):
                     os.replace(draft, published)
                 db.execute("UPDATE source SET published=1")
                 status["status"] = "published"
+        if args.publish and args.scenario:
+            # Publish the library entry only after the validated ledger transaction commits.
+            # Repeating --publish repairs an interruption between these two writes.
+            status["opening"] = path_text(scenarios.publish(scenario_dir(args.scenario), "import"))
         return status
     finally:
         db.close()
@@ -469,7 +502,9 @@ def parse_args(argv=None):
     parser = argparse.ArgumentParser(description="Extract text from a campaign source file.")
     parser.add_argument("filepath", help="Path to the source file")
     parser.add_argument("--encoding", help="Source text encoding when UTF-8 or a Unicode BOM is insufficient")
-    parser.add_argument("-c", "--campaign", help="Campaign owning this import")
+    target = parser.add_mutually_exclusive_group()
+    target.add_argument("--scenario", help="Reusable scenario in the current library")
+    target.add_argument("-c", "--campaign", help="Campaign owning a legacy import")
     actions = parser.add_mutually_exclusive_group()
     actions.add_argument("--prepare", action="store_true", help="Initialize a resumable import")
     actions.add_argument("--progress", action="store_true", help="Report saved model and pending chunks")
@@ -485,11 +520,12 @@ def parse_args(argv=None):
     actions.add_argument("--chunk", type=int, default=None, metavar="N",
                         help="Print chunk N (0-indexed; ~4000 words or ~6000 CJK characters)")
     args = parser.parse_args(argv)
+    args.import_name = args.scenario or args.campaign
     ledger_action = args.prepare or args.progress or args.complete is not None or args.publish
-    if ledger_action and not args.campaign:
-        parser.error("Specify --campaign for import progress")
-    if args.model and not (args.campaign and (ledger_action or args.chunk is not None)):
-        parser.error("--model requires a campaign import step")
+    if ledger_action and not args.import_name:
+        parser.error("Specify --scenario or --campaign for import progress")
+    if args.model and not (args.import_name and (ledger_action or args.chunk is not None)):
+        parser.error("--model requires an import step")
     if args.chapter and args.complete is None:
         parser.error("Specify --chapter when completing a chunk")
     if args.remap and args.complete is None:
@@ -503,7 +539,7 @@ def main():
     ledger_action = args.prepare or args.progress or args.complete is not None or args.publish
     try:
         with source_index(args) as (index, meta):
-            if ledger_action or (args.campaign and args.chunk is not None):
+            if ledger_action or (args.import_name and args.chunk is not None):
                 status = import_step(args, meta, index)
                 if ledger_action:
                     print(json.dumps(status, ensure_ascii=False))
@@ -518,7 +554,7 @@ def main():
                     raise ValueError(f"chunk {args.chunk} out of range (max: {meta['count'] - 1})")
                 chunk = row[0]
                 print(chunk, end="" if chunk.endswith("\n") else "\n", flush=True)
-                if args.campaign:
+                if args.import_name:
                     import_step(args, meta, index, delivered=True)
             else:
                 for (body,) in index.execute("SELECT body FROM parts ORDER BY n"):

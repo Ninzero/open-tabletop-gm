@@ -323,7 +323,7 @@ def deploy(source: Path, root: Path, mode: str, kind: str, *, project: bool = Fa
         if project and kind != "uninstall":
             config, data = project_settings(root, data_dir)
             config["mode"] = mode
-            for sub in ("campaigns", "characters", ".runtime"):
+            for sub in ("campaigns", "scenarios", "characters", ".runtime"):
                 (data / sub).mkdir(parents=True, exist_ok=True)
             _ignore_runtime(root.parent, data)
         txn = _transaction(root, mode)

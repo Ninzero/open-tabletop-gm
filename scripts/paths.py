@@ -240,8 +240,8 @@ def checked_project_data_root(project_root: pathlib.Path, raw: str | pathlib.Pat
         raise ValueError(f"Project data must be in a game folder inside {path_text(project)}: {path_text(target)}. "
                          "For an existing external save root use path_config.py migrate <new-local-folder> "
                          "to copy saves, or set <local-folder> to start fresh.")
-    for name in ("campaigns", "characters", ".runtime", "rules", ".name_registry.json",
-                 ".name_registry.lock", ".name_registry_config.json"):
+    for name in ("campaigns", "scenarios", "characters", ".runtime", "rules", ".name_registry.json",
+                 ".name_registry.lock", ".name_registry_config.json", ".scenario-library", ".scenario-library.lock"):
         if not (target / name).resolve().is_relative_to(target):
             raise ValueError(f"Project data link leaves its data root: {path_text(target / name)}")
     return target
@@ -384,26 +384,47 @@ def characters_dir() -> pathlib.Path:
     return primary
 
 
-def _campaign_roots() -> list[pathlib.Path]:
-    primary = campaigns_dir()
+def data_roots() -> list[pathlib.Path]:
+    """Data locations visible to a load, in precedence order."""
+    primary = _root()
     if is_project_mode() or os.environ.get("AGY_GM_DATA_OVERRIDE"):
         return [primary]
-    return list(dict.fromkeys((primary, _default_root() / "campaigns",
-                               _legacy_default_root() / "campaigns")))
+    return list(dict.fromkeys((primary, _default_root(), _legacy_default_root())))
 
 
-def list_campaigns() -> list[pathlib.Path]:
-    """List each valid save, including both locations of a duplicate global name."""
+def _campaign_roots() -> list[pathlib.Path]:
+    return [root / "campaigns" for root in data_roots()]
+
+
+def scenario_dir(name: str) -> pathlib.Path:
+    """Author in the selected data root, even if another root has the same title."""
+    library = _root() / "scenarios"
+    directory = library / filesystem_name(validate_name(name))
+    if directory.is_symlink():
+        raise ValueError(f"Unexpected scenario link: {path_text(directory)}")
+    if is_project_mode():
+        _check_project_tree(directory, library.resolve())
+    return directory
+
+
+def data_entries(collection: str, marker: str, name: str | None = None):
+    """Yield entries from the same roots for both the campaign and scenario picker."""
+    component = filesystem_name(validate_name(name)) if name is not None else None
     scoped = is_project_mode()
-    result = []
-    for root in _campaign_roots():
+    for data in data_roots():
+        root = data / collection
         if root.is_dir():
-            for p in root.iterdir():
+            for p in (root.iterdir() if component is None else (root / component,)):
+                if not (p / marker).is_file():
+                    continue
                 if scoped:
                     _check_project_tree(p, root.resolve())
-                if (p / "state.md").is_file():
-                    result.append(p)
-    return sorted(result, key=lambda p: p.name.casefold())
+                yield p
+
+
+def list_campaigns(name: str | None = None) -> list[pathlib.Path]:
+    """List each valid save, including both locations of a duplicate global name."""
+    return sorted(data_entries("campaigns", "state.md", name), key=lambda p: p.name.casefold())
 
 
 def validate_name(name: str) -> str:

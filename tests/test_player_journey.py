@@ -41,15 +41,17 @@ def play(base):
 
     expected_python = project / ".agents/agy-gm-env" / ("Scripts/python.exe" if os.name == "nt" else "bin/python")
     assert Path(gm("--python").strip()) == expected_python
-    name = "雾港"
-    camp = Path(gm("scripts/paths.py", "campaign-dir", name).strip())
-    (camp / "characters").mkdir(parents=True)
-    for file in ("state.md", "world.md", "npcs.md", "session-log.md"):
-        shutil.copy2(plugin / "templates" / file, camp / file)
-    state = camp / "state.md"
-    state.write_text("# 雾港\n**System Module:** dnd5e\n**System Version:** 2024\n" +
-                     state.read_text(encoding="utf-8"), encoding="utf-8")
-    assert name in gm("scripts/paths.py", "list")
+    title = "雾港"
+    opening = Path(json.loads(gm("scripts/scenarios.py", "new", title))["opening"])
+    state = opening / "state.md"
+    initial = state.read_text(encoding="utf-8").replace("**System Version:** <version>", "**System Version:** 2024")
+    state.write_text(initial, encoding="utf-8")
+    gm("scripts/scenarios.py", "publish", title)
+    opening = project / "data/scenarios" / title
+    state = opening / "state.md"
+    name = "雾港 周五团"
+    camp = Path(json.loads(gm("scripts/scenarios.py", "load", title, "--as", name))["path"])
+    assert {e["kind"] for e in json.loads(gm("scripts/scenarios.py", "list"))} == {"scenario", "campaign"}
     card = gm("systems/dnd5e/character.py", "calc", "--class", "fighter", "--level", "1", "STR=15",
               "DEX=12", "CON=14", "INT=10", "WIS=10", "CHA=8", "-c", name)
     assert "HP (level 1): 12" in card and "Hit Dice: 1d10" in card
@@ -116,6 +118,21 @@ def play(base):
     gm("scripts/session_recap.py", "begin", "--campaign", name)
     assert gm("scripts/session_recap.py", "diff", "--campaign", name, "--json") == recap
     assert (camp / "graph.json").is_file()
+    assert state.read_text(encoding="utf-8") == initial
+    assert action not in (opening / "session-log.md").read_text(encoding="utf-8")
+
+    # Save this table's progress as a reusable starting point by copying its folder.
+    checkpoint = opening.parent / "桥断之后"
+    shutil.copytree(camp, checkpoint)
+    branch = json.loads(gm("scripts/scenarios.py", "load", checkpoint.name, "--as", "周日团"))
+    new_save = Path(branch["path"])
+    assert (new_save / "session-log.md").read_bytes() == log.read_bytes()
+    assert (new_save / "graph.json").read_bytes() == (camp / "graph.json").read_bytes()
+    assert (new_save / "characters/小林.md").read_bytes() == sheet.read_bytes()
+    assert gm("scripts/session_recap.py", "diff", "--campaign", branch["name"], "--json") == recap
+    gm("scripts/calendar.py", "-c", branch["name"], "advance", "1", "hour")
+    assert (checkpoint / "calendar.json").read_bytes() == clock.read_bytes()
+    assert (new_save / "calendar.json").read_bytes() != clock.read_bytes()
 
 
 if __name__ == "__main__":

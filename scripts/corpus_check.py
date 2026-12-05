@@ -147,14 +147,24 @@ def check(campaign: str) -> tuple[int, list]:
 
 def main() -> int:
     parser = argparse.ArgumentParser(description="Validate lazy-corpus layout.")
-    parser.add_argument("--campaign", required=True)
+    target = parser.add_mutually_exclusive_group(required=True)
+    target.add_argument("--campaign")
+    target.add_argument("--scenario")
     args = parser.parse_args()
 
-    code, messages = check(args.campaign)
+    name = args.scenario or args.campaign
+    if args.scenario:
+        from scenarios import scenario_files
+        opening = scenario_files(paths.scenario_dir(name))
+        if not opening.is_dir():
+            parser.exit(1, f"Scenario not found: {name}\n")
+        code, messages = check_layout(opening, opening / "source-index.md")
+    else:
+        code, messages = check(name)
     for m in messages:
         print(m)
     if code == 0 and not any("nothing to check" in m for m in messages):
-        print(f"{args.campaign}: lazy-corpus layout OK")
+        print(f"{name}: lazy-corpus layout OK")
     return code
 
 

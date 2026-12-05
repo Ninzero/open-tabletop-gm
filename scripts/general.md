@@ -36,7 +36,7 @@ python3 -B "<plugin-root>/scripts/gm.py" scripts/dice.py d20+4 --vs save --dc 18
 
 ```bash
 
-# One-time setup (run during /gm new)
+# Initialize the clock when the loaded save has no calendar.json
 python3 -B "<plugin-root>/scripts/gm.py" scripts/calendar.py -c "NAME" init \
     --date "15 Harvestmoon 1247" \
     --time "morning" \
@@ -100,7 +100,7 @@ python3 -B "<plugin-root>/scripts/gm.py" scripts/oracle.py event
 python3 -B "<plugin-root>/scripts/gm.py" scripts/oracle.py scene
 
 # Lazy-corpus layout validation after /gm import
-python3 -B "<plugin-root>/scripts/gm.py" scripts/corpus_check.py --campaign "NAME"
+python3 -B "<plugin-root>/scripts/gm.py" scripts/corpus_check.py --scenario "NAME"
 
 # Cross-campaign name registry & PC first-name clash detection
 python3 -B "<plugin-root>/scripts/gm.py" scripts/name_registry.py check   "Willa Torne"

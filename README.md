@@ -71,12 +71,14 @@ Start a new session in Antigravity:
 
 ```text
 /gm                              # guided entry via native ask_question
-/gm new iron-haven               # create an improvised world + dynamic arc
-/gm import module.pdf saltmarsh  # extract a published adventure as a Lazy Corpus
-/gm load iron-haven              # resume with state-diff recap + scene-context
+/gm new iron-haven                 # create a reusable scenario in the library
+/gm import module.pdf saltmarsh    # add a published adventure to the same library
+/gm load saltmarsh --as friday     # start a campaign named friday
+/gm load friday                    # resume that table's progress
+/gm load saltmarsh --as sunday     # start another table at the original opening
 ```
 
-Once loaded, speak normally in prose — no `/gm` prefix needed.
+Use `/gm load` to browse campaigns and scenarios together. Both use the same folder format, with `state.md` at the top level. To use a played session as a starting point, copy the whole saved folder (including hidden files) from `campaigns/friday/` to `scenarios/after-the-gate/`. It immediately appears in the picker. Running `/gm load after-the-gate --as sunday` creates an independent copy with the party, current chapter and session history exactly as saved. Use `/gm load friday` or `/gm load sunday` to continue either table. Once loaded, speak normally in prose.
 
 ---
 
@@ -109,10 +111,10 @@ The player selects the session model. Python handles mechanics, Hydrogen handles
 
 | Command | Description |
 |---------|-------------|
-| `/gm new <name> [system]` | Generate world, starter NPCs, quests, and dynamic arc |
-| `/gm load [name]` | Resume campaign, migrate system version tags, recap diff & graph context |
+| `/gm new <name> [system]` | Create a reusable scenario with a world, starter NPCs, quests, and a dynamic arc |
+| `/gm list` / `/gm load [name]` | Browse the library and saves, resume a campaign or start a fresh one from a scenario |
 | `/gm save` / `/gm end` | Persist sheets, state, Continuity Archive, graph sweep & recap snapshot |
-| `/gm import <file> [name]` | Chunk PDF/MD/TXT/DOCX into Lazy-Corpus `source/<id>.md` chapters + `corpus_check.py` |
+| `/gm import <file> [name]` | Publish a reusable scenario with validated Lazy-Corpus chapters from PDF/MD/TXT/DOCX |
 | `/gm recap [snapshot\|diff]` | Deterministic party state-diff + in-character summary |
 | `/gm oracle <ask\|event\|scene\|chaos>` | Mythic / Ironsworn / One Page Solo rollable oracles |
 | `/gm pin [<fact>\|list\|remove <n>]` | Pin unchanging table canon in `state.md → ## Pinned Facts` |

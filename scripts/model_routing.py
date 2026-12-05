@@ -9,7 +9,7 @@ import subprocess
 import sys
 import tempfile
 
-from paths import child_env, find_campaign, read_json, write_json
+from paths import child_env, find_campaign, read_json, scenario_dir, write_json
 
 
 def agy_model(name):
@@ -83,14 +83,22 @@ def consult(instructions, brief):
             "advice": reply["response"]}
 
 
-def worldbuilding(campaign, host, brief):
+def worldbuilding(campaign, host, brief, *, scenario=False):
     from gm import file_lock
+    from scenarios import authoring_dir, scenario_files
 
     if "carbon" in agy_model(host).lower().split("-"):
         return {"status": "continue_with_gm", "next_action": "Organize the setting in this Carbon session."}
-    folder = find_campaign(campaign)
-    if not (folder / "state.md").is_file():
-        raise ValueError("Create the campaign state before consulting on its setting")
+    if scenario:
+        directory = scenario_dir(campaign)
+        folder = authoring_dir(directory)
+        if not (folder / "scenario.json").is_file():
+            raise ValueError("Create the scenario draft before consulting on its setting")
+        opening = scenario_files(directory)
+    else:
+        folder = opening = find_campaign(campaign)
+    if not (opening / "state.md").is_file():
+        raise ValueError("Create the opening state before consulting on its setting")
     receipt = folder / ".worldbuilding-advice.json"
     with file_lock(folder / ".worldbuilding-advice.lock"):
         if receipt.exists():
@@ -109,15 +117,18 @@ def main():
     parser.add_argument("--unexpected", action="store_true")
     parser.add_argument("--campaign-changing", action="store_true")
     parser.add_argument("--worldbuilding", action="store_true")
-    parser.add_argument("--campaign")
+    target = parser.add_mutually_exclusive_group()
+    target.add_argument("--campaign")
+    target.add_argument("--scenario")
     parser.add_argument("--host-model")
     parser.add_argument("--brief", required=True, help="Facts, factions, timeline and stakes relevant to the question")
     args = parser.parse_args()
     if args.worldbuilding:
-        if not args.campaign or not args.host_model or args.unexpected or args.campaign_changing:
-            parser.error("Use --worldbuilding with --campaign and --host-model")
+        name = args.scenario or args.campaign
+        if not name or not args.host_model or args.unexpected or args.campaign_changing:
+            parser.error("Use --worldbuilding with --scenario or --campaign and --host-model")
         try:
-            result = worldbuilding(args.campaign, args.host_model, args.brief)
+            result = worldbuilding(name, args.host_model, args.brief, scenario=bool(args.scenario))
         except (ValueError, OSError) as exc:
             parser.exit(1, f"Worldbuilding: {exc}\n")
     elif args.unexpected and args.campaign_changing:

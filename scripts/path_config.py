@@ -22,6 +22,7 @@ import sys
 import tempfile
 
 from gm import file_lock
+from scenarios import list_scenarios
 from paths import (PROJECT_CONFIG_NAME, _root, campaigns_dir, characters_dir, list_campaigns,
                    checked_project_data_root, filesystem_name, path_text, project_context, read_json,
                    read_project_config, write_json)
@@ -75,6 +76,7 @@ def show() -> None:
         source = f"default — {ENV_VAR} not set"
     print(f"Campaign root: {path_text(root)}  ({source})")
     print(f"  campaigns/   → {path_text(cdir)}  ({n_campaigns} campaigns)")
+    print(f"  scenarios/   → {path_text(root / 'scenarios')}  ({len(list_scenarios())} playable scenarios)")
     print(f"  characters/  → {path_text(chdir)}  ({n_chars} characters)")
     if not (raw_agy or raw_legacy):
         if ctx is not None:
@@ -130,7 +132,7 @@ def _set_project(ctx: dict, new: str) -> None:
     proj_root = ctx["project_root"].resolve()
     target = checked_project_data_root(proj_root, new)
     target.mkdir(parents=True, exist_ok=True)
-    for sub in ("campaigns", "characters", ".runtime"):
+    for sub in ("campaigns", "scenarios", "characters", ".runtime"):
         (target / sub).mkdir(parents=True, exist_ok=True)
     stored = target.relative_to(proj_root).as_posix()
     _write_project_data_root(ctx, stored)
@@ -178,7 +180,8 @@ def migrate_project(destination: str) -> None:
             with tempfile.TemporaryDirectory(dir=target.parent) as staging:
                 staged = pathlib.Path(staging) / "data"
                 staged.mkdir()
-                for name in ("campaigns", "characters", ".name_registry.json", ".name_registry_config.json"):
+                for name in ("campaigns", "scenarios", ".scenario-library", "characters",
+                             ".name_registry.json", ".name_registry_config.json"):
                     item = source / name
                     if item.is_symlink() or (item.is_dir() and any(p.is_symlink() for p in item.rglob("*"))):
                         raise ValueError(f"Resolve linked save files in {item} before migration")

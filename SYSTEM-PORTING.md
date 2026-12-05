@@ -181,7 +181,7 @@ If your system has a specific set of named conditions, or a sidebar that should 
 Scoring is the built-in scorer: keyword hits over the last 20 chunks, and a challenger must beat the scene on screen by 2 with the incumbent holding a bonus of 1. A scene missing any of the five fields is dropped, and a manifest with no usable scene falls back to the built-in set. `systems/cwn/ui.json` is the worked example.
 
 ### Step 4 — Create a campaign
-Run `/gm new <campaign-name>` and specify your system when prompted. The skill will load your `system.md` alongside `skills/gm/references/gm-core.md` for every session.
+Run `/gm new <scenario-name>` and specify your system when prompted. Then use `/gm load <scenario-name>` to start a campaign from that opening. The skill loads your `system.md` alongside `skills/gm/references/gm-core.md` for every session.
 
 ### Step 5 — Iterate
 The first session will reveal gaps. A dice pool system where the GM isn't counting successes correctly, a resource the GM isn't tracking — these are quick fixes in `system.md`. Over time your system module becomes a complete rules reference the GM can rely on.

@@ -31,7 +31,7 @@ python3 -B "<plugin-root>/scripts/gm.py" scripts/model_routing.py --unexpected -
 |---|---|
 | Bare `/gm` | Show the entry menu below. |
 | `/gm roll 2d6+3` | Run the dice command above directly. In a campaign append `-c "NAME"`. For a tracked actor add `--vs check` (or `attack`, `save`, `death`) and `--effects "ACTOR"`. |
-| `/gm list` | Run `scripts/paths.py list`. Show campaign names and sources. |
+| `/gm list` | Run `scripts/scenarios.py list`. Show campaigns to resume and scenarios to start, with their sources. |
 | `/gm new` | Read `references/new.md`, then `references/gm-core.md` and the chosen system. |
 | `/gm load`, `save`, `end`, `abandon`, `recap` | Read `references/session.md`. Load the GM core and current system on session entry. |
 | `/gm import` | Read `references/import.md`. During play open only the active chapter. |
@@ -44,9 +44,9 @@ python3 -B "<plugin-root>/scripts/gm.py" scripts/model_routing.py --unexpected -
 
 When `/gm` is invoked with no clear intent (bare `/gm`, or *"let's play"* without a command or campaign), call `ask_question`:
 - **Question:** `"What would you like to do?"`
-- **Options:** `Load a campaign` · `Start a new campaign` · `Import a campaign` · `Manage a character`
+- **Options:** `Load a campaign or scenario` · `Create a scenario` · `Import a scenario` · `Manage a character`
 
-Skip this menu whenever intent or a campaign name is already stated. Also use `ask_question` for bounded choices: selecting which existing campaign to load (run `scripts/paths.py list` first), display & input mode (`No display`, `Display (local)`, `Display (LAN)`, `Display + autorun (LAN)`), `roll_mode` (`players` vs `auto`), D&D 5e ruleset (`2014` vs `2024`), character creation style (`Describe it` vs `Step-by-step`), or companion agent opt-in. Keep open narrative decisions in prose.
+Skip this menu when the player states an intent or a name. Use `ask_question` to select a campaign or scenario, display & input mode (`No display`, `Display (local)`, `Display (LAN)`, `Display + autorun (LAN)`), `roll_mode` (`players` vs `auto`), D&D 5e ruleset (`2014` vs `2024`), character creation style (`Describe it` vs `Step-by-step`), or companion agent opt-in. Keep open narrative decisions in prose.
 
 ---
 

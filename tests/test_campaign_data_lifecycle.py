@@ -1,10 +1,12 @@
 """Exercise legacy saves, durable character identity, and resumed module imports."""
 import codecs
+from concurrent.futures import ThreadPoolExecutor
 from contextlib import closing
 import hashlib
 import json
 import os
 from pathlib import Path
+import shutil
 import sqlite3
 import subprocess
 import sys
@@ -33,6 +35,194 @@ def play(script, *args, check=True):
     return subprocess.run([sys.executable, "-B", str(ROOT / "scripts/gm.py"),
                            f"scripts/{script}.py", *map(str, args)], capture_output=True,
                           encoding="utf-8", check=check, timeout=30)
+
+
+def picker(*args):
+    return json.loads(play("scenarios", *args).stdout)
+
+
+def test_generated_scenario_starts_independent_campaigns(game_home):
+    title = paths.filesystem_name("雾港")
+    opening = Path(paths.filesystem_name(picker("new", title)["opening"]))
+    assert picker("list") == []
+    assert play("scenarios", "load", title, check=False).returncode != 0
+    state = opening / "state.md"
+    state.write_text("# Campaign: Fog Harbor\n**System Module:** brp\nThe gate is closed.", encoding="utf-8")
+    sheet = opening / "characters/Scout.md"
+    sheet.write_text("# Scout\nHP 8", encoding="utf-8")
+    assert picker("new", title)["opening"] == paths.path_text(opening)
+    picker("publish", title)
+    opening = paths.scenario_dir(title)
+    state = opening / "state.md"
+    sheet = opening / "characters/Scout.md"
+    assert play("scenarios", "new", title, check=False).returncode != 0
+    assert [e["kind"] for e in picker("list")] == ["scenario"]
+    assert not paths.campaigns_dir().exists()
+
+    first = picker("load", title)
+    assert (first["name"], first["status"]) == ("雾港", "started")
+    run = paths.find_campaign(title)
+    (run / "state.md").write_text("The party opened the gate.", encoding="utf-8")
+    (run / "characters/Scout.md").write_text("# Scout\nHP 4", encoding="utf-8")
+    (run / "session-log.md").write_text("Session 1: gate opened", encoding="utf-8")
+    result = picker("load", title)
+    assert result["status"] == "choose"
+    assert {e["kind"] for e in result["choices"]} == {"campaign", "scenario"}
+    assert paths.list_campaigns() == [run]
+    resumed = picker("load", title, "--kind", "campaign")
+    assert resumed["status"] == "resumed" and resumed["scenario"] == "雾港"
+    assert play("scenarios", "load", title, "--as", title, check=False).returncode != 0
+    assert (run / "state.md").read_text(encoding="utf-8") == "The party opened the gate."
+
+    with ThreadPoolExecutor(max_workers=2) as workers:
+        tables = list(workers.map(lambda _: picker("load", title, "--kind", "scenario"), range(2)))
+    assert {e["name"] for e in tables} == {"雾港-2", "雾港-3"}
+    for table in tables:
+        campaign = Path(paths.filesystem_name(table["path"]))
+        assert (campaign / "characters/Scout.md").read_bytes() == sheet.read_bytes()
+        assert (campaign / "state.md").read_bytes() == state.read_bytes()
+        assert (campaign / "session-log.md").read_bytes() == (opening / "session-log.md").read_bytes()
+    assert "closed" in state.read_text(encoding="utf-8")
+    assert sheet.read_text(encoding="utf-8") == "# Scout\nHP 8"
+    assert not (opening / "scenario.json").exists()
+
+
+def test_copying_a_played_campaign_into_the_library_round_trips_every_file(game_home):
+    def contents(root):
+        return {p.relative_to(root): p.read_bytes() if p.is_file() else None for p in root.rglob("*")}
+
+    original = paths.find_campaign("Friday")
+    original.mkdir(parents=True)
+    (original / "state.md").write_bytes(b"# Campaign: Friday\r\n**Session count:** 3\r\nChapter 2")
+    (original / "session-log.md").write_text("第三场：港门已经打开。", encoding="utf-8")
+    (original / "characters").mkdir()
+    (original / "characters/scout.md").write_text("HP 4/8", encoding="utf-8")
+    (original / "handouts").mkdir()
+    (original / "handouts/map.png").write_bytes(b"\x89PNG\x00\xff")
+    (original / "unused room").mkdir()
+    # An ordinary save can already contain files with names used by the old wrapper.
+    (original / "opening").mkdir()
+    (original / "opening/state.md").write_text("Unrelated handout", encoding="utf-8")
+    paths.write_json(original / "scenario.json", {"status": "draft", "origin": "import"})
+    paths.write_json(original / ".scenario-origin.json", {"scenario": "Original adventure"})
+
+    template = paths.scenario_dir("After the gate")
+    shutil.copytree(original, template)
+    saved = contents(original)
+    assert [(item["kind"], item["name"]) for item in picker("list")] == [
+        ("campaign", "Friday"), ("scenario", "After the gate")]
+    assert play("scenarios", "new", template.name, check=False).returncode != 0
+    for name in ("Saturday", "Sunday"):
+        table = picker("load", template.name, "--as", name)
+        assert table["name"] == name and table["scenario"] == template.name
+        copy = Path(table["path"])
+        assert contents(copy) == saved
+        (copy / "session-log.md").write_text("Chapter 3", encoding="utf-8")
+        assert picker("load", name)["scenario"] == template.name
+    assert contents(original) == contents(template) == saved
+
+
+def test_old_wrapper_is_readable_and_unpublished_drafts_stay_hidden(game_home):
+    wrapper = paths.scenario_dir("Old harbor")
+    opening = wrapper / "opening"
+    opening.mkdir(parents=True)
+    (opening / "state.md").write_text("Harbor before dawn", encoding="utf-8")
+    paths.write_json(wrapper / "scenario.json", {"origin": "new", "status": "draft"})
+    assert picker("list") == []
+    assert picker("new", wrapper.name)["opening"] == str(opening)
+    picker("publish", wrapper.name)
+    table = Path(picker("load", wrapper.name)["path"])
+    assert (table / "state.md").read_bytes() == (opening / "state.md").read_bytes()
+    assert list(table.iterdir()) == [table / "state.md"]
+
+
+def test_imported_scenario_publishes_after_validation_and_survives_source_removal(game_home):
+    book = game_home / "tides.txt"
+    book.write_text("The tide is low.", encoding="utf-8")
+    base = (book, "--scenario", "tides")
+    old_save = paths.find_campaign("tides") / "state.md"
+    old_save.parent.mkdir(parents=True)
+    old_save.write_text("An older table", encoding="utf-8")
+    assert json.loads(play("import_campaign", *base, "--progress").stdout)["status"] == "new"
+    draft = json.loads(play("import_campaign", *base, "--prepare", "--model", "inherit").stdout)
+    opening = Path(draft["opening"])
+    assert not (old_save.parent / ".import-progress.sqlite3").exists()
+    assert play("scenarios", "publish", "tides", check=False).returncode != 0
+    assert play("import_campaign", *base, "--publish", check=False).returncode != 0
+    assert [e["kind"] for e in picker("list")] == ["campaign"]
+    chunk = play("import_campaign", *base, "--chunk", "0").stdout
+    (opening / "source").mkdir()
+    (opening / "source/1.1.md").write_text(chunk, encoding="utf-8")
+    play("import_campaign", *base, "--complete", "0", "--chapter", "1.1")
+    assert json.loads(play("import_campaign", *base, "--progress").stdout)["pending"] == []
+    (opening / "arc.md").write_text('- id: "1.1"', encoding="utf-8")
+    (opening / "source-index.draft.md").write_text("source/1.1.md", encoding="utf-8")
+    for _ in range(2):
+        published = json.loads(play("import_campaign", *base, "--publish").stdout)
+        assert published["status"] == "published"
+    opening = paths.scenario_dir("tides")
+    assert Path(published["opening"]) == opening
+    assert json.loads(play("import_campaign", *base, "--progress").stdout)["status"] == "published"
+    assert play("corpus_check", "--scenario", "tides").returncode == 0
+    book.unlink()
+    for name in ("Friday", "Sunday"):
+        result = picker("load", "tides", "--as", name)
+        camp = Path(result["path"])
+        assert result["name"] == name and result["scenario"] == "tides"
+        assert not (camp / ".import-progress.sqlite3").exists()
+        assert (camp / "source/1.1.md").read_text(encoding="utf-8") == chunk
+        assert play("corpus_check", "--campaign", name).returncode == 0
+        (camp / "source/1.1.md").write_text(name, encoding="utf-8")
+    assert (opening / "source/1.1.md").read_text(encoding="utf-8") == chunk
+    assert old_save.read_text(encoding="utf-8") == "An older table"
+
+
+def test_failed_copy_preserves_the_scenario_and_allows_retry(game_home, monkeypatch):
+    import scenarios
+
+    picker("new", "Tides")
+    picker("publish", "Tides")
+    opening = paths.scenario_dir("Tides")
+    initial = (opening / "state.md").read_bytes()
+
+    def interrupt_copy(source, destination, **kwargs):
+        destination.mkdir()
+        (destination / "state.md").write_bytes(initial)
+        raise OSError("interrupted")
+
+    with monkeypatch.context() as m:
+        m.setattr(scenarios.shutil, "copytree", interrupt_copy)
+        with pytest.raises(OSError, match="interrupted"):
+            scenarios.load("Tides")
+    assert paths.list_campaigns() == []
+    assert (opening / "state.md").read_bytes() == initial
+    assert picker("load", "Tides")["name"] == "Tides"
+
+
+def test_load_disambiguates_data_roots_and_scopes_the_copy(game_home, monkeypatch):
+    roots = [game_home / "agy-tabletop-gm", game_home / "open-tabletop-gm"]
+    for root in roots:
+        monkeypatch.setenv("AGY_GM_DATA_OVERRIDE", str(root))
+        picker("new", "same")
+        picker("publish", "same")
+    monkeypatch.delenv("AGY_GM_DATA_OVERRIDE")
+    result = picker("load", "same")
+    assert result["status"] == "choose"
+    assert {Path(e["data_root"]) for e in result["choices"]} == set(roots)
+    assert all(not (root / "campaigns").exists() for root in roots)
+    monkeypatch.setenv("AGY_GM_DATA_OVERRIDE", str(roots[1]))
+    assert Path(picker("load", "same")["path"]) == roots[1] / "campaigns/same"
+    monkeypatch.delenv("AGY_GM_DATA_OVERRIDE")
+
+    project = game_home / "local table"
+    marker = project / ".agents/agy-gm-project.json"
+    marker.parent.mkdir(parents=True)
+    paths.write_json(marker, {"data_root": "my saves"})
+    monkeypatch.setenv("AGY_GM_WORKSPACE", str(project))
+    assert picker("list") == []
+    picker("new", "same")
+    picker("publish", "same")
+    assert Path(picker("load", "same")["path"]) == project / "my saves/campaigns/same"
 
 
 def test_legacy_registry_is_scoped_and_merges_once(game_home, monkeypatch):
@@ -177,6 +367,9 @@ def test_project_can_copy_its_legacy_external_root(game_home, monkeypatch):
     archived = external / "campaigns/sea/state.md"
     archived.parent.mkdir(parents=True)
     archived.write_text("old state", encoding="utf-8")
+    opening = external / "scenarios/sea/opening/world.md"
+    opening.parent.mkdir(parents=True)
+    opening.write_text("The sea is calm", encoding="utf-8")
     project = game_home / "project"
     marker = project / ".agents/agy-gm-project.json"
     marker.parent.mkdir(parents=True)
@@ -186,6 +379,7 @@ def test_project_can_copy_its_legacy_external_root(game_home, monkeypatch):
     play("path_config", "migrate", "local saves")
     copied = paths.find_campaign("sea") / "state.md"
     assert copied.read_bytes() == archived.read_bytes()
+    assert (paths.scenario_dir("sea") / "opening/world.md").read_bytes() == opening.read_bytes()
     assert paths.read_json(marker)["data_root"] == "local saves"
     assert play("path_config", "migrate", "local saves").returncode == 0
     assert play("path_config", "set", "../other", check=False).returncode != 0

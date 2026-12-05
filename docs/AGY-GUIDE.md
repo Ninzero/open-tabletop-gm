@@ -23,15 +23,15 @@ The installer prepares a directory from the release file list before a native in
 
 ## Saves and Python
 
-A project marker at `.agents/agy-gm-project.json` selects its data root (default `data/`). Its campaigns, roster, display credentials and pending input belong to the project even when an inherited environment points to global saves. Global mode defaults to `~/agy-tabletop-gm/` and recognizes valid legacy campaigns under `~/open-tabletop-gm/`. To see available campaigns and their actual locations, run:
+A project marker at `.agents/agy-gm-project.json` selects its data root (default `data/`). Its scenario library, campaigns, roster, display credentials and pending input belong to the project even when an inherited environment points to global saves. Global mode defaults to `~/agy-tabletop-gm/` and recognizes valid legacy campaigns under `~/open-tabletop-gm/`. The picker lists published scenarios and campaign saves with their data roots.
 
 ```bash
-python3 -B "<plugin-root>/scripts/gm.py" scripts/paths.py list
+python3 -B "<plugin-root>/scripts/gm.py" scripts/scenarios.py list
 python3 -B "<plugin-root>/scripts/gm.py" scripts/paths.py runtime-dir
 python3 -B "<plugin-root>/scripts/gm.py" --python
 ```
 
-A project’s data root must resolve inside its game folder, including when an override or symlink is present. For an older project marker pointing outside the project, choose an unused local destination and run the command below. It copies campaigns, character sheets and name registry history and updates the marker only after copying succeeds. The original saves stay in place. In global default mode the registry merges legacy aliases, registrations, retirement history and settings when first written.
+A project’s data root must resolve inside its game folder, including when an override or symlink is present. For an older project marker pointing outside the project, choose an unused local destination and run the command below. It copies scenarios, campaigns, character sheets and name registry history and updates the marker only after copying succeeds. The original saves stay in place. In global default mode the registry merges legacy aliases, registrations, retirement history and settings when first written.
 
 ```bash
 python3 -B "<plugin-root>/scripts/gm.py" scripts/path_config.py --project "/path/to/My Table" migrate local-saves
@@ -49,7 +49,8 @@ After `agy plugin install .`, the menu, ordinary sessions, hooks and dice can ru
 |---|---|
 | Bare `/gm` | The skill's entry menu |
 | `/gm roll` | The skill and the dice launcher call |
-| New or load | The matching procedure in `references/`, GM core, selected system and current campaign files |
+| New | The scenario creation procedure, GM core, selected system and draft opening |
+| Load | The load procedure, GM core, selected system and the chosen campaign's files |
 | Combat | The selected system and `scripts/combat.md` |
 | Active companion | Its card, journal and `references/companions.md` |
 | Imported adventure | Only the active chapter during play |
