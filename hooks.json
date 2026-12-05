@@ -1,0 +1,18 @@
+{
+  "gm-continuity": {
+    "SessionStart": [
+      {
+        "type": "command",
+        "command": "\"./scripts/agy-hook.cmd\" --session-start",
+        "timeout": 10
+      }
+    ],
+    "Stop": [
+      {
+        "type": "command",
+        "command": "\"./scripts/agy-hook.cmd\"",
+        "timeout": 10
+      }
+    ]
+  }
+}

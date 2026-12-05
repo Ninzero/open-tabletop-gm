@@ -30,6 +30,7 @@ import sys
 import tempfile
 import time
 import unittest
+from unittest import mock
 
 ROOT = pathlib.Path(__file__).resolve().parent.parent
 SCRIPTS = ROOT / "scripts"
@@ -45,14 +46,14 @@ class TrackerTestBase(unittest.TestCase):
     def setUp(self):
         self._d = tempfile.TemporaryDirectory()
         self.root = pathlib.Path(self._d.name)
-        self._orig = tracker._CAMPAIGNS_DIR
-        tracker._CAMPAIGNS_DIR = self.root / "campaigns"
+        self.env = mock.patch.dict(os.environ, {"AGY_GM_DATA_OVERRIDE": self._d.name})
+        self.env.start()
         self._push, self._announce = tracker._push_conditions, tracker._send_announce
         tracker._push_conditions = lambda *a, **k: None
         tracker._send_announce = lambda *a, **k: None
 
     def tearDown(self):
-        tracker._CAMPAIGNS_DIR = self._orig
+        self.env.stop()
         tracker._push_conditions, tracker._send_announce = self._push, self._announce
         self._d.cleanup()
 
@@ -91,10 +92,11 @@ class GameTimeTests(TrackerTestBase):
         self.assertNotIn("Bless", eff)
         self.assertEqual(eff["Long Ward"]["duration_remaining"], 90)
 
-    def test_a_turn_tick_does_not_spend_minutes(self):
+    def test_a_legacy_actor_tick_preserves_the_fraction_of_a_minute(self):
         self.quiet(tracker.cmd_effect, "c", "start", "Ava", "Mage Armor", "8h")
         self.quiet(tracker.cmd_effect, "c", "tick", "Ava")
         self.assertEqual(self.effects()["Mage Armor"]["remaining_minutes"], 480)
+        self.assertEqual(self.effects()["Mage Armor"]["remaining_seconds"], 480 * 60 - 6)
 
     def test_advance_leaves_conditions_and_death_saves(self):
         self.quiet(tracker.cmd_condition, "c", "Ava", "add", "poisoned")
@@ -153,7 +155,11 @@ class CliTests(unittest.TestCase):
 
     def setUp(self):
         self._d = tempfile.TemporaryDirectory()
-        self.env = dict(os.environ, GM_CAMPAIGN_ROOT=self._d.name)
+        self.env = dict(
+            os.environ,
+            AGY_GM_CAMPAIGN_ROOT=self._d.name,
+            GM_CAMPAIGN_ROOT=self._d.name,
+        )
 
     def tearDown(self):
         self._d.cleanup()
@@ -204,7 +210,7 @@ class RestProcedureDocTests(unittest.TestCase):
     """The rest branch was the thing calling `clear`."""
 
     def test_the_rest_branch_does_not_run_clear(self):
-        text = (ROOT / "SKILL-branches.md").read_text(encoding="utf-8")
+        text = (ROOT / "skills" / "gm" / "references" / "commands-procedures.md").read_text(encoding="utf-8")
         branch = text.split("## `/gm rest <short|long>`", 1)[1].split("\n## ", 1)[0]
         for line in branch.splitlines():
             if "tracker.py clear" in line:
@@ -213,3 +219,33 @@ class RestProcedureDocTests(unittest.TestCase):
 
 if __name__ == "__main__":
     unittest.main()
+
+
+class CompletedRoundTests(TrackerTestBase):
+    def test_only_completed_rounds_spend_party_time_once(self):
+        self.quiet(tracker.cmd_effect, "c", "round", "4")
+        self.quiet(tracker.cmd_effect, "c", "start", "Ava", "Ward", "1m")
+        self.quiet(tracker.cmd_effect, "c", "start", "Bo", "Guard", "10r")
+        self.quiet(tracker.cmd_effect, "c", "tick", "Ava")  # old per-actor workflow
+        for _ in range(2):
+            self.quiet(tracker.cmd_effect, "c", "round", "5")
+        self.quiet(tracker.cmd_effect, "c", "tick", "Ava")  # late legacy event in numbered mode
+        self.assertEqual(self.effects()["Ward"]["remaining_seconds"], 54)
+        self.assertEqual(self.effects("bo")["Guard"]["duration_remaining"], 9)
+        self.quiet(tracker.cmd_effect, "c", "round", "13")
+        self.assertEqual(self.effects()["Ward"]["remaining_seconds"], 6)
+        self.quiet(tracker.cmd_effect, "c", "round", "14")
+        self.assertFalse(self.effects())
+        self.assertFalse(self.effects("bo"))
+
+    def test_round_uses_system_length_and_encounter_reset(self):
+        campaign = self.root / "campaigns/c"
+        campaign.mkdir(parents=True)
+        (campaign / "state.md").write_text("**System Module:** brp", encoding="utf-8")
+        self.quiet(tracker.cmd_effect, "c", "start", "Bo", "Ward", "2m")
+        self.quiet(tracker.cmd_effect, "c", "round", "4")
+        self.quiet(tracker.advance_time, "c", 1)
+        self.assertEqual(self.effects("bo")["Ward"]["remaining_seconds"], 12)
+        self.quiet(tracker.cmd_clear, "c")
+        self.quiet(tracker.cmd_effect, "c", "round", "1")
+        self.assertFalse(self.effects("bo"))
