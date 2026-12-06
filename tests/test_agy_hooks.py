@@ -8,6 +8,8 @@ import sys
 import tempfile
 import unittest
 
+import yaml
+
 ROOT = pathlib.Path(__file__).resolve().parents[1]
 HOOK = ROOT / "scripts" / "autosave_checkpoint.py"
 
@@ -31,9 +33,14 @@ class AgyHooksAndAgentTests(unittest.TestCase):
 
         agent = agent_path.read_text(encoding="utf-8")
         self.assertTrue(agent.startswith("---\n"))
-        self.assertIn("name: companion", agent)
-        self.assertIn("model: inherit", agent)
-        self.assertIn("tools: []", agent)
+        frontmatter = agent.split("---\n", 2)[1]
+        definition = yaml.safe_load(frontmatter)
+        self.assertEqual(definition["name"], "companion")
+        self.assertEqual(definition["model"], "inherit")
+        self.assertEqual(definition["tools"], ["send_message"])
+        self.assertIs(definition["inheritMcp"], False)
+        self.assertIs(definition["inheritCustomizations"], False)
+        self.assertEqual(definition["commandExecutionPolicy"], "off")
         self.assertNotIn("/dm:dnd", agent)
         self.assertIn("pf2e", agent)
         self.assertIn("cwn", agent)
@@ -41,6 +48,12 @@ class AgyHooksAndAgentTests(unittest.TestCase):
         tmpl = tmpl_path.read_text(encoding="utf-8")
         self.assertIn("**System Module:**", tmpl)
         self.assertIn("## Journal", tmpl)
+
+    def test_gm_briefs_ready_companions_without_a_host_tool_list(self):
+        guide_path = ROOT / "skills/gm/references/companions.md"
+        guide = guide_path.read_text(encoding="utf-8")
+        self.assertIn("send them to its existing `conversationId` with `send_message`", guide)
+        self.assertIn("sufficient to play even when the host omits the child's tool list", guide)
 
 
 class AutosaveCheckpointTests(unittest.TestCase):

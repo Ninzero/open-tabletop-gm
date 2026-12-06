@@ -16,18 +16,22 @@ Write all player-facing prompts, option labels, briefings, and summaries in the 
 
 ## Why Isolate the Companion Subagent
 
-You remain the GM — adjudicating the world, dice, enemies, and rules — while the companion subagent chooses what *that NPC* thinks, feels, says, and attempts. The GM gives the native agent a clean conversation containing its sheet and witnessed events. Before sending a briefing, verify the effective tool permissions of this companion session. A listing that provides only its name, its requested configuration or the parent’s tool list leaves that verification pending. Use only the registered companion for autonomous play.
+You adjudicate the world, dice, enemies and rules. Each companion chooses what they think, feel, say and attempt in their own conversation. Give them the text of their own sheet and journal, and brief them only on events they witnessed. Keep the GM's conversation, hidden notes and other companions' journals private.
 
 - **Campaign sheet** (`companions/<Slug>.md`, from `<plugin-root>/templates/companion.md`): record what this person knows, believes and remembers, their opinions and system stats. Mark the NPC as a companion in `npcs.md`. Keep GM secrets in `npcs-full.md`.
-- **Native agent** (`<plugin-root>/agents/companion.md`): the full plugin registers `companion` with `model: inherit` and an empty tool list. Use the host's discovered name. Leave inherited approvals in force.
+- **Native agent** (`<plugin-root>/agents/companion.md`). Use only this plugin's registered `companion` type. Its definition inherits the GM's model, allows only `send_message` and disables inherited MCP servers and workspace customizations. Keep the host's approval settings in force.
 
 ---
 
 ## At Session Load
 
-Read all files in `companions/` whose `**Status:**` is `active`. Note active companions briefly in the load recap (name + one visible detail). Spawn the discovered native `companion` on its first trigger. If the host verifies the child's effective permissions before launch, include its card and briefing on that first call. If permissions are visible only after launch, open the child with just `READY CHECK`. Inspect the host's record for that new conversation before sending game material. A reply of `READY` only acknowledges the handshake. Once isolation is verified, use `send_message` on that same `conversationId` for the card, briefing and subsequent turns. At the next session, brief a fresh agent from the updated sheet and journal on its first trigger.
+Read the active sheets in `companions/` and mention each name and one visible detail in the load recap. With campaign agents on, handle each active `**Mode:** agent` companion separately.
 
-If the companion is missing, its effective isolation cannot be verified, spawning is denied, or its conversation times out, disappears or returns an unusable reply, take over in the same turn as GM. Use the card, its saved journal and the last acknowledged in-scene events. Tell the table you are voicing the companion for this session. Disregard late replies for the abandoned turn to avoid applying an action or journal update twice. Keep the player's saved companion preference for the next session.
+On the NPC's first trigger, send the card (including its journal) and the first scene briefing together. If you already opened this NPC's native companion in this session, send them to its existing `conversationId` with `send_message`, including when it has only replied `READY` to a `READY CHECK`. Otherwise call `invoke_subagent` with the discovered plugin companion as `TypeName`, the NPC's name as its role, and the card and briefing as the prompt. Keep the returned `conversationId` with that NPC.
+
+A successful launch of the registered type is sufficient to play even when the host omits the child's tool list. Skip transcript inspection during play. Use `send_message` on that NPC's own `conversationId` for subsequent turns and the closing reflection. Next session, start a fresh conversation from the updated sheet and journal.
+
+If the registered type is unavailable, the host denies the launch or reports broader access (such as file tools or inherited GM history), or the conversation times out, disappears or gives an unusable reply, voice **that companion** in the same turn. Tell the table which NPC you are voicing for the session and why. Continue from the sheet, journal and last acknowledged events. Disregard late replies for the abandoned turn so actions and journal entries are applied once. Keep the other companions running and preserve each player's saved mode.
 
 ---
 
@@ -55,7 +59,7 @@ JUST HAPPENED: <PC words/actions and outcomes witnessed by <Name>>
 
 - **`add <name> [agent|dm]`:** Requires `npcs-full.md` entry. Build `companions/<Slug>.md` using `<plugin-root>/systems/<system>/system.md` stats (if `dnd5e`, party level PC-style block; if `pf2e`/`brp`/`cwn`, matching system sheet format) using strictly in-character knowledge + seed opinions + 5–10 initial journal lines. Set `npcs.md` Attitude to `companion` and append live flag to `state.md → ## Live State Flags`.
 - **`leave <name> [reason]`:** Mark `**Status:** left (S<N>, <reason>)` (or `away (<where>)`), trigger one final `aftermath` farewell, restore `npcs.md` attitude from opinions, and update `## Live State Flags`.
-- **`mode <name> agent|dm`:** When switching to `dm`, request a final reflection from a connected agent or journal the last acknowledged events locally, then flip `**Mode:**`.
+- **`mode <name> agent|dm`:** When switching to `dm`, request a final reflection from a connected agent or journal the last acknowledged events locally, then set `**Mode:** dm`. For `agent`, set `**Mode:** agent`. If the player asks to resume after a GM takeover and campaign agents are on, brief a fresh native companion from the updated card on the next unresolved trigger.
 - **`on` / `off`:** Flip `companion_agents: on|off` in `state.md → ## Session Flags`.
 - **`status [name]`:** Show opinions, current goal, and last 3 journal entries without calling a subagent.
 - **`ask <name> <message>`:** Out-of-character GM check with the companion subagent before a pivotal scene.
